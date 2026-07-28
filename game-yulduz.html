@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Yulduz Terish — O'yin Portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .layout{display:grid; grid-template-columns:1fr 280px; gap:20px; align-items:start;}
+  @media (max-width:760px){.layout{grid-template-columns:1fr;}}
+  .game-panel{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px;}
+  .hud{display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-family:'Press Start 2P', monospace; font-size:12px;}
+  .hud .score{color:var(--cyan);} .hud .timer{color:var(--coral);}
+  #gameCanvas{display:block; width:100%; background:#1A1425; border-radius:10px; border:1px solid var(--line); touch-action:none; cursor:none;}
+  .canvas-wrap{position:relative;}
+  .start-overlay, .end-overlay{position:absolute; inset:0; background:rgba(26,20,37,0.92); border-radius:10px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; padding:20px;}
+  .end-score{font-family:'Press Start 2P', monospace; font-size:26px; color:var(--gold);}
+  .lb-row{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px;}
+  .lb-row:last-child{border-bottom:none;}
+  .lb-rank{width:22px; font-family:'Press Start 2P', monospace; font-size:11px; color:var(--muted);}
+  .lb-rank.top1{color:var(--gold);} .lb-rank.top2{color:#C7C7D6;} .lb-rank.top3{color:#D89A63;}
+  .lb-name{flex:1; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .lb-score{font-family:'Press Start 2P', monospace; font-size:12px; color:var(--cyan);}
+  .lb-you{background:rgba(79,209,197,0.1); border-radius:6px; padding-left:6px; margin-left:-6px;}
+</style>
+</head>
+<body>
+
+<div class="topnav">
+  <div class="brand">★ O'YIN PORTAL</div>
+  <nav>
+    <a href="dashboard.html">Bosh sahifa</a>
+    <a href="game-yulduz.html" class="active">Yulduz terish</a>
+    <a href="game-tez.html">Tezkor bosish</a>
+    <a href="game-xotira.html">Xotira o'yini</a>
+    <a href="admin.html">Admin</a>
+  </nav>
+  <div class="user-chip">
+    <span class="dot"></span>
+    <span class="avatar-sm" id="avatarInitial">?</span>
+    <span id="userNameChip">...</span>
+    <a href="#" onclick="logout()" style="margin-left:6px; color:var(--muted);" title="Chiqish">⏻</a>
+  </div>
+</div>
+
+<div class="container">
+  <h1 class="pixel" style="font-size:16px; color:var(--gold); margin-bottom:16px;">★ YULDUZ TERISH</h1>
+  <div class="layout">
+    <div class="game-panel">
+      <div class="hud">
+        <span class="score">OCHKO: <span id="scoreVal">0</span></span>
+        <span class="timer">VAQT: <span id="timerVal">45</span>s</span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="gameCanvas" width="600" height="420"></canvas>
+        <div class="start-overlay" id="startOverlay">
+          <div class="pixel" style="font-size:15px;">TAYYORMISIZ?</div>
+          <p class="info-text" style="margin:0;">Sichqoncha/barmoq bilan savatni boshqaring</p>
+          <button class="btn btn-cyan" onclick="startGame()">▶ BOSHLASH</button>
+        </div>
+        <div class="end-overlay" id="endOverlay" style="display:none;">
+          <div class="pixel" style="font-size:13px;">O'YIN TUGADI</div>
+          <div class="end-score" id="finalScoreDisplay">0</div>
+          <p class="success-text" id="submitStatus"></p>
+          <button class="btn btn-cyan" onclick="startGame()">↻ Qayta o'ynash</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 class="section-title pixel" style="font-size:12px; color:var(--coral); margin-bottom:14px;">🏆 REYTING</h3>
+      <div id="leaderboardList"><div class="info-text">Yuklanmoqda...</div></div>
+    </div>
+  </div>
+</div>
+
+<button id="chatToggle">💬</button>
+<div id="chatPanel">
+  <div class="chat-head">
+    <span>Umumiy chat</span>
+    <span style="cursor:pointer; color:var(--muted);" onclick="document.getElementById('chatPanel').classList.remove('open')">✕</span>
+  </div>
+  <div class="chat-messages" id="chatMessages"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Xabar yozing..." maxlength="300">
+    <button id="chatSendBtn">➤</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-init.js"></script>
+<script>
+let currentUser = null;
+requireLogin((user)=>{
+  currentUser = user;
+  const name = user.displayName || user.email.split('@')[0];
+  document.getElementById('userNameChip').textContent = name;
+  document.getElementById('avatarInitial').textContent = name[0].toUpperCase();
+  initChatWidget(user);
+  loadLeaderboard();
+});
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+let basket = {x: W/2, w: 70, h: 16};
+let stars = [], score = 0, timeLeft = 45, gameRunning = false, spawnTimer = 0, speedFactor = 1;
+let animFrame = null, countdownInterval = null;
+
+function resetGameState(){
+  basket.x = W/2; stars = []; score = 0; timeLeft = 45; speedFactor = 1; spawnTimer = 0;
+  document.getElementById('scoreVal').textContent = '0';
+  document.getElementById('timerVal').textContent = '45';
+}
+function startGame(){
+  resetGameState();
+  document.getElementById('startOverlay').style.display = 'none';
+  document.getElementById('endOverlay').style.display = 'none';
+  gameRunning = true;
+  countdownInterval = setInterval(()=>{
+    timeLeft--;
+    document.getElementById('timerVal').textContent = timeLeft;
+    speedFactor = 1 + (45 - timeLeft) / 45 * 1.8;
+    if(timeLeft <= 0) endGame();
+  }, 1000);
+  loop();
+}
+function endGame(){
+  gameRunning = false;
+  clearInterval(countdownInterval);
+  cancelAnimationFrame(animFrame);
+  document.getElementById('finalScoreDisplay').textContent = score;
+  document.getElementById('endOverlay').style.display = 'flex';
+  submitScore();
+}
+function spawnStar(){
+  const size = 16 + Math.random()*10;
+  stars.push({x: Math.random()*(W - size) + size/2, y: -size, size, speed: (1.6 + Math.random()*1.4) * speedFactor});
+}
+function drawStar(x, y, r, color){
+  ctx.save(); ctx.translate(x, y); ctx.beginPath();
+  for(let i=0;i<5;i++){
+    const oa = (Math.PI*2/5)*i - Math.PI/2, ia = oa + Math.PI/5;
+    ctx.lineTo(Math.cos(oa)*r, Math.sin(oa)*r);
+    ctx.lineTo(Math.cos(ia)*r*0.45, Math.sin(ia)*r*0.45);
+  }
+  ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.restore();
+}
+function loop(){
+  if(!gameRunning) return;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = '#231A33';
+  for(let gx=20; gx<W; gx+=40) for(let gy=20; gy<H; gy+=40){ ctx.beginPath(); ctx.arc(gx, gy, 1, 0, Math.PI*2); ctx.fill(); }
+  spawnTimer++;
+  const spawnRate = Math.max(18, 42 - speedFactor*8);
+  if(spawnTimer > spawnRate){ spawnStar(); spawnTimer = 0; }
+  for(let i = stars.length - 1; i >= 0; i--){
+    const s = stars[i]; s.y += s.speed;
+    drawStar(s.x, s.y, s.size/2, '#FFD166');
+    const caughtY = H - basket.h - 6;
+    if(s.y + s.size/2 >= caughtY && s.y - s.size/2 <= H - 6 && s.x > basket.x - basket.w/2 - s.size/2 && s.x < basket.x + basket.w/2 + s.size/2){
+      stars.splice(i,1); score += 10;
+      document.getElementById('scoreVal').textContent = score;
+      continue;
+    }
+    if(s.y - s.size/2 > H) stars.splice(i,1);
+  }
+  ctx.fillStyle = '#4FD1C5';
+  ctx.beginPath(); ctx.roundRect(basket.x - basket.w/2, H - basket.h - 6, basket.w, basket.h, 6); ctx.fill();
+  ctx.fillStyle = '#FF6B6B';
+  ctx.fillRect(basket.x - basket.w/2, H - basket.h - 6, basket.w, 4);
+  animFrame = requestAnimationFrame(loop);
+}
+function moveBasketTo(clientX){
+  const rect = canvas.getBoundingClientRect();
+  const scale = W / rect.width;
+  let x = (clientX - rect.left) * scale;
+  x = Math.max(basket.w/2, Math.min(W - basket.w/2, x));
+  basket.x = x;
+}
+canvas.addEventListener('mousemove', (e)=>{ if(gameRunning) moveBasketTo(e.clientX); });
+canvas.addEventListener('touchmove', (e)=>{ if(gameRunning){ moveBasketTo(e.touches[0].clientX); e.preventDefault(); } }, {passive:false});
+
+async function loadLeaderboard(){
+  const listEl = document.getElementById('leaderboardList');
+  try{
+    const snap = await db.ref('scores/yulduz').orderByChild('score').limitToLast(10).once('value');
+    const data = snap.val();
+    if(!data){ listEl.innerHTML = '<div class="info-text">Hali hech kim o\'ynamagan.</div>'; return; }
+    const entries = Object.values(data).sort((a,b)=>b.score-a.score);
+    listEl.innerHTML = entries.map((e,i)=>{
+      const rankClass = i===0?'top1':i===1?'top2':i===2?'top3':'';
+      const isYou = currentUser && e.uid === currentUser.uid;
+      return `<div class="lb-row ${isYou?'lb-you':''}"><span class="lb-rank ${rankClass}">${i+1}</span><span class="lb-name">${escapeHtml(e.name)}</span><span class="lb-score">${e.score}</span></div>`;
+    }).join('');
+  }catch(err){
+    listEl.innerHTML = '<div class="info-text">Reytingni yuklab bo\'lmadi.</div>';
+  }
+}
+async function submitScore(){
+  if(!currentUser) return;
+  const name = currentUser.displayName || currentUser.email.split('@')[0];
+  const statusEl = document.getElementById('submitStatus');
+  try{
+    await db.ref('scores/yulduz').push({uid: currentUser.uid, name, score, date: firebase.database.ServerValue.TIMESTAMP});
+    statusEl.textContent = "Ochko reytingga qo'shildi ✓";
+    loadLeaderboard();
+  }catch(err){
+    statusEl.textContent = "Saqlashda xatolik yuz berdi";
+  }
+}
+</script>
+
+</body>
+</html>

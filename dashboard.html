@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>O'yin Portal — Bosh sahifa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .layout{display:grid; grid-template-columns:1fr 260px; gap:22px; align-items:start;}
+  @media (max-width:800px){.layout{grid-template-columns:1fr;}}
+  .section-title{font-family:'Press Start 2P', monospace; font-size:13px; color:var(--coral); margin:0 0 16px 0;}
+  .games-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:16px;}
+  .game-card{
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:18px; display:flex; flex-direction:column; gap:10px;
+  }
+  .game-emoji{font-size:34px;}
+  .game-name{font-weight:700; font-size:16px;}
+  .game-desc{font-size:13px; color:var(--muted); flex:1;}
+  .online-list{display:flex; flex-direction:column; gap:10px; max-height:340px; overflow-y:auto;}
+  .online-row{display:flex; align-items:center; gap:8px; font-size:13px;}
+  .status-dot{width:8px; height:8px; border-radius:50%; flex-shrink:0;}
+  .status-dot.online{background:var(--ok);}
+  .status-dot.offline{background:var(--off);}
+  .welcome{margin-bottom:24px;}
+  .welcome h1{margin:0 0 4px 0; font-size:24px;}
+  .welcome p{margin:0; color:var(--muted); font-size:14px;}
+</style>
+</head>
+<body>
+
+<div class="topnav">
+  <div class="brand">★ O'YIN PORTAL</div>
+  <nav>
+    <a href="dashboard.html" class="active">Bosh sahifa</a>
+    <a href="game-yulduz.html">Yulduz terish</a>
+    <a href="game-tez.html">Tezkor bosish</a>
+    <a href="game-xotira.html">Xotira o'yini</a>
+    <a href="admin.html">Admin</a>
+  </nav>
+  <div class="user-chip">
+    <span class="dot"></span>
+    <span class="avatar-sm" id="avatarInitial">?</span>
+    <span id="userNameChip">...</span>
+    <a href="#" onclick="logout()" style="margin-left:6px; color:var(--muted);" title="Chiqish">⏻</a>
+  </div>
+</div>
+
+<div class="container">
+  <div class="welcome">
+    <h1 id="welcomeName">Xush kelibsiz!</h1>
+    <p>Bugun qaysi o'yinni sinab ko'ramiz?</p>
+  </div>
+
+  <div class="layout">
+    <div>
+      <h3 class="section-title">🎮 O'YINLAR</h3>
+      <div class="games-grid">
+        <div class="game-card">
+          <div class="game-emoji">⭐</div>
+          <div class="game-name">Yulduz terish</div>
+          <div class="game-desc">Savatni harakatlantirib yulduzlarni tuting. 45 soniyada eng ko'p ochko yig'ing.</div>
+          <a href="game-yulduz.html"><button class="btn btn-cyan btn-block">O'ynash</button></a>
+        </div>
+        <div class="game-card">
+          <div class="game-emoji">⚡</div>
+          <div class="game-name">Tezkor bosish</div>
+          <div class="game-desc">Nishon yashil rangga o'tganda tezroq bosing. Reaksiya tezligingizni sinang.</div>
+          <a href="game-tez.html"><button class="btn btn-cyan btn-block">O'ynash</button></a>
+        </div>
+        <div class="game-card">
+          <div class="game-emoji">🧠</div>
+          <div class="game-name">Xotira o'yini</div>
+          <div class="game-desc">Juftlarni toping — kamroq harakat va vaqt bilan yuqori ball oling.</div>
+          <a href="game-xotira.html"><button class="btn btn-cyan btn-block">O'ynash</button></a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title" style="margin-bottom:14px;">👥 A'ZOLAR</h3>
+      <div class="online-list" id="onlineList">
+        <div class="info-text">Yuklanmoqda...</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<button id="chatToggle">💬</button>
+<div id="chatPanel">
+  <div class="chat-head">
+    <span>Umumiy chat</span>
+    <span style="cursor:pointer; color:var(--muted);" onclick="document.getElementById('chatPanel').classList.remove('open')">✕</span>
+  </div>
+  <div class="chat-messages" id="chatMessages"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Xabar yozing..." maxlength="300">
+    <button id="chatSendBtn">➤</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-init.js"></script>
+<script>
+requireLogin((user)=>{
+  const name = user.displayName || user.email.split('@')[0];
+  document.getElementById('welcomeName').textContent = `Xush kelibsiz, ${name}! 👋`;
+  document.getElementById('userNameChip').textContent = name;
+  document.getElementById('avatarInitial').textContent = name[0].toUpperCase();
+  initChatWidget(user);
+  loadOnlineUsers();
+});
+
+function loadOnlineUsers(){
+  const listEl = document.getElementById('onlineList');
+  db.ref('users').on('value', (usersSnap)=>{
+    db.ref('presence').once('value', (presenceSnap)=>{
+      const users = usersSnap.val() || {};
+      const presence = presenceSnap.val() || {};
+      const rows = Object.keys(users).map(uid=>{
+        const u = users[uid];
+        const isOnline = presence[uid] && presence[uid].online;
+        return {name: u.name || u.email, online: isOnline};
+      });
+      rows.sort((a,b)=> (b.online - a.online) || a.name.localeCompare(b.name));
+
+      if(rows.length === 0){
+        listEl.innerHTML = '<div class="info-text">Hozircha a\'zolar yo\'q.</div>';
+        return;
+      }
+      listEl.innerHTML = rows.map(r=>`
+        <div class="online-row">
+          <span class="status-dot ${r.online ? 'online' : 'offline'}"></span>
+          <span>${escapeHtml(r.name)}</span>
+        </div>
+      `).join('');
+    });
+  });
+
+  // live presence updates
+  db.ref('presence').on('value', ()=>{
+    db.ref('users').once('value', (usersSnap)=>{
+      db.ref('presence').once('value', (presenceSnap)=>{
+        const users = usersSnap.val() || {};
+        const presence = presenceSnap.val() || {};
+        const rows = Object.keys(users).map(uid=>{
+          const u = users[uid];
+          const isOnline = presence[uid] && presence[uid].online;
+          return {name: u.name || u.email, online: isOnline};
+        });
+        rows.sort((a,b)=> (b.online - a.online) || a.name.localeCompare(b.name));
+        listEl.innerHTML = rows.map(r=>`
+          <div class="online-row">
+            <span class="status-dot ${r.online ? 'online' : 'offline'}"></span>
+            <span>${escapeHtml(r.name)}</span>
+          </div>
+        `).join('');
+      });
+    });
+  });
+}
+</script>
+
+</body>
+</html>

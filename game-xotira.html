@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Xotira O'yini — O'yin Portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .layout{display:grid; grid-template-columns:1fr 280px; gap:20px; align-items:start;}
+  @media (max-width:760px){.layout{grid-template-columns:1fr;}}
+  .game-panel{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px;}
+  .round-info{display:flex; justify-content:space-between; font-family:'Press Start 2P', monospace; font-size:11px; margin-bottom:14px;}
+  .round-info .cyan{color:var(--cyan);} .round-info .coral{color:var(--coral);}
+  .board{display:grid; grid-template-columns:repeat(4, 1fr); gap:10px;}
+  .memcard{
+    aspect-ratio:1; border-radius:10px; background:#3A2D50;
+    display:flex; align-items:center; justify-content:center;
+    font-size:28px; cursor:pointer; border:1px solid var(--line);
+    transition:transform .15s ease, background .15s ease;
+  }
+  .memcard.flipped{background:#1A1425;}
+  .memcard.matched{background:rgba(79,209,197,0.15); border-color:var(--cyan); cursor:default;}
+  .win-banner{
+    text-align:center; padding:14px; margin-top:14px;
+    background:rgba(79,209,197,0.1); border:1px solid var(--cyan); border-radius:10px;
+    display:none;
+  }
+  .lb-row{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px;}
+  .lb-row:last-child{border-bottom:none;}
+  .lb-rank{width:22px; font-family:'Press Start 2P', monospace; font-size:11px; color:var(--muted);}
+  .lb-rank.top1{color:var(--gold);} .lb-rank.top2{color:#C7C7D6;} .lb-rank.top3{color:#D89A63;}
+  .lb-name{flex:1; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .lb-score{font-family:'Press Start 2P', monospace; font-size:12px; color:var(--cyan);}
+  .lb-you{background:rgba(79,209,197,0.1); border-radius:6px; padding-left:6px; margin-left:-6px;}
+</style>
+</head>
+<body>
+
+<div class="topnav">
+  <div class="brand">★ O'YIN PORTAL</div>
+  <nav>
+    <a href="dashboard.html">Bosh sahifa</a>
+    <a href="game-yulduz.html">Yulduz terish</a>
+    <a href="game-tez.html">Tezkor bosish</a>
+    <a href="game-xotira.html" class="active">Xotira o'yini</a>
+    <a href="admin.html">Admin</a>
+  </nav>
+  <div class="user-chip">
+    <span class="dot"></span>
+    <span class="avatar-sm" id="avatarInitial">?</span>
+    <span id="userNameChip">...</span>
+    <a href="#" onclick="logout()" style="margin-left:6px; color:var(--muted);" title="Chiqish">⏻</a>
+  </div>
+</div>
+
+<div class="container">
+  <h1 class="pixel" style="font-size:16px; color:var(--gold); margin-bottom:16px;">🧠 XOTIRA O'YINI</h1>
+  <div class="layout">
+    <div class="game-panel">
+      <div class="round-info">
+        <span class="cyan">HARAKATLAR: <span id="movesVal">0</span></span>
+        <span class="coral">VAQT: <span id="timeVal">0</span>s</span>
+      </div>
+      <div class="board" id="board"></div>
+      <div class="win-banner" id="winBanner">
+        <div class="pixel" style="font-size:13px; color:var(--gold); margin-bottom:6px;">TABRIKLAYMIZ!</div>
+        <p class="success-text" id="winStatus" style="margin:0 0 10px 0;"></p>
+        <button class="btn btn-cyan" onclick="initBoard()">↻ Qayta o'ynash</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3 class="pixel" style="font-size:12px; color:var(--coral); margin-bottom:14px;">🏆 REYTING</h3>
+      <div id="leaderboardList"><div class="info-text">Yuklanmoqda...</div></div>
+    </div>
+  </div>
+</div>
+
+<button id="chatToggle">💬</button>
+<div id="chatPanel">
+  <div class="chat-head">
+    <span>Umumiy chat</span>
+    <span style="cursor:pointer; color:var(--muted);" onclick="document.getElementById('chatPanel').classList.remove('open')">✕</span>
+  </div>
+  <div class="chat-messages" id="chatMessages"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Xabar yozing..." maxlength="300">
+    <button id="chatSendBtn">➤</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-init.js"></script>
+<script>
+let currentUser = null;
+requireLogin((user)=>{
+  currentUser = user;
+  const name = user.displayName || user.email.split('@')[0];
+  document.getElementById('userNameChip').textContent = name;
+  document.getElementById('avatarInitial').textContent = name[0].toUpperCase();
+  initChatWidget(user);
+  loadLeaderboard();
+  initBoard();
+});
+
+const EMOJIS = ['🍎','🚀','🎈','🐸','🎸','🌙','🍀','⚽'];
+let cards = [], flipped = [], matchedCount = 0, moves = 0, timer = 0, timerInterval = null, lockBoard = false;
+
+function initBoard(){
+  clearInterval(timerInterval);
+  document.getElementById('winBanner').style.display = 'none';
+  cards = shuffle([...EMOJIS, ...EMOJIS]);
+  flipped = []; matchedCount = 0; moves = 0; timer = 0; lockBoard = false;
+  document.getElementById('movesVal').textContent = '0';
+  document.getElementById('timeVal').textContent = '0';
+  timerInterval = setInterval(()=>{ timer++; document.getElementById('timeVal').textContent = timer; }, 1000);
+  renderBoard();
+}
+
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [arr[i],arr[j]] = [arr[j],arr[i]];
+  }
+  return arr;
+}
+
+function renderBoard(){
+  const boardEl = document.getElementById('board');
+  boardEl.innerHTML = '';
+  cards.forEach((emoji, idx)=>{
+    const el = document.createElement('div');
+    el.className = 'memcard';
+    el.dataset.idx = idx;
+    el.textContent = '';
+    el.addEventListener('click', ()=>onCardClick(idx, el));
+    boardEl.appendChild(el);
+  });
+}
+
+function onCardClick(idx, el){
+  if(lockBoard || el.classList.contains('flipped') || el.classList.contains('matched')) return;
+  el.classList.add('flipped');
+  el.textContent = cards[idx];
+  flipped.push({idx, el});
+
+  if(flipped.length === 2){
+    moves++;
+    document.getElementById('movesVal').textContent = moves;
+    lockBoard = true;
+    const [a, b] = flipped;
+    if(cards[a.idx] === cards[b.idx]){
+      a.el.classList.add('matched');
+      b.el.classList.add('matched');
+      matchedCount++;
+      flipped = [];
+      lockBoard = false;
+      if(matchedCount === EMOJIS.length) finishGame();
+    } else {
+      setTimeout(()=>{
+        a.el.classList.remove('flipped'); a.el.textContent = '';
+        b.el.classList.remove('flipped'); b.el.textContent = '';
+        flipped = [];
+        lockBoard = false;
+      }, 700);
+    }
+  }
+}
+
+function finishGame(){
+  clearInterval(timerInterval);
+  const score = Math.max(0, Math.round(1000 - moves*15 - timer*3));
+  document.getElementById('winStatus').textContent = `${moves} ta harakat, ${timer} soniya — Ball: ${score}`;
+  document.getElementById('winBanner').style.display = 'block';
+  submitScore(score, moves, timer);
+}
+
+async function submitScore(score, moves, timeSec){
+  if(!currentUser) return;
+  const name = currentUser.displayName || currentUser.email.split('@')[0];
+  try{
+    await db.ref('scores/xotira').push({uid: currentUser.uid, name, score, moves, timeSec, date: firebase.database.ServerValue.TIMESTAMP});
+    loadLeaderboard();
+  }catch(err){
+    console.error(err);
+  }
+}
+
+async function loadLeaderboard(){
+  const listEl = document.getElementById('leaderboardList');
+  try{
+    const snap = await db.ref('scores/xotira').orderByChild('score').limitToLast(10).once('value');
+    const data = snap.val();
+    if(!data){ listEl.innerHTML = '<div class="info-text">Hali hech kim o\'ynamagan.</div>'; return; }
+    const entries = Object.values(data).sort((a,b)=>b.score-a.score);
+    listEl.innerHTML = entries.map((e,i)=>{
+      const rankClass = i===0?'top1':i===1?'top2':i===2?'top3':'';
+      const isYou = currentUser && e.uid === currentUser.uid;
+      return `<div class="lb-row ${isYou?'lb-you':''}"><span class="lb-rank ${rankClass}">${i+1}</span><span class="lb-name">${escapeHtml(e.name)}</span><span class="lb-score">${e.score}</span></div>`;
+    }).join('');
+  }catch(err){
+    listEl.innerHTML = '<div class="info-text">Reytingni yuklab bo\'lmadi.</div>';
+  }
+}
+</script>
+
+</body>
+</html>

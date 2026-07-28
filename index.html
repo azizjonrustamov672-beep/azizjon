@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>O'yin Portal — Kirish</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  body{display:flex; align-items:center; justify-content:center;}
+  .auth-box{width:100%; max-width:380px; padding:20px;}
+  .auth-title{
+    text-align:center;
+    font-family:'Press Start 2P', monospace;
+    font-size:18px;
+    color:var(--gold);
+    text-shadow:3px 3px 0 rgba(0,0,0,0.35);
+    margin-bottom:8px;
+  }
+  .auth-sub{text-align:center; color:var(--muted); font-size:13px; margin-bottom:26px;}
+  .tabs{display:flex; margin-bottom:20px; border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+  .tab{flex:1; text-align:center; padding:10px; font-weight:700; font-size:13px; cursor:pointer; color:var(--muted);}
+  .tab.active{background:var(--panel-2); color:var(--text);}
+</style>
+</head>
+<body>
+
+<div class="auth-box">
+  <div class="auth-title">★ O'YIN PORTAL ★</div>
+  <p class="auth-sub">O'ynang. Raqobatlashing. G'alaba qiling.</p>
+
+  <div class="card">
+    <div class="tabs">
+      <div class="tab active" id="tabLogin" onclick="switchTab('login')">Kirish</div>
+      <div class="tab" id="tabRegister" onclick="switchTab('register')">Ro'yxatdan o'tish</div>
+    </div>
+
+    <!-- LOGIN FORM -->
+    <div id="loginForm">
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="loginEmail" placeholder="siz@example.com">
+      </div>
+      <div class="field">
+        <label>Parol</label>
+        <input type="password" id="loginPassword" placeholder="••••••••">
+      </div>
+      <p class="error-text" id="loginError"></p>
+      <button class="btn btn-cyan btn-block" id="loginBtn" onclick="doLogin()">Kirish</button>
+    </div>
+
+    <!-- REGISTER FORM -->
+    <div id="registerForm" style="display:none;">
+      <div class="field">
+        <label>Ismingiz</label>
+        <input type="text" id="regName" placeholder="Ism Familiya" maxlength="30">
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="regEmail" placeholder="siz@example.com">
+      </div>
+      <div class="field">
+        <label>Parol (kamida 6 belgi)</label>
+        <input type="password" id="regPassword" placeholder="••••••••">
+      </div>
+      <p class="error-text" id="registerError"></p>
+      <button class="btn btn-cyan btn-block" id="registerBtn" onclick="doRegister()">Hisob ochish</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-init.js"></script>
+<script>
+function switchTab(which){
+  document.getElementById('tabLogin').classList.toggle('active', which==='login');
+  document.getElementById('tabRegister').classList.toggle('active', which==='register');
+  document.getElementById('loginForm').style.display = which==='login' ? 'block' : 'none';
+  document.getElementById('registerForm').style.display = which==='register' ? 'block' : 'none';
+}
+
+async function doLogin(){
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  const errEl = document.getElementById('loginError');
+  const btn = document.getElementById('loginBtn');
+  errEl.textContent = '';
+
+  if(!email || !password){
+    errEl.textContent = 'Email va parolni kiriting';
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Tekshirilmoqda...';
+  try{
+    await auth.signInWithEmailAndPassword(email, password);
+    window.location.href = 'dashboard.html';
+  }catch(err){
+    errEl.textContent = mapAuthError(err.code);
+    btn.disabled = false;
+    btn.textContent = 'Kirish';
+  }
+}
+
+async function doRegister(){
+  const name = document.getElementById('regName').value.trim();
+  const email = document.getElementById('regEmail').value.trim();
+  const password = document.getElementById('regPassword').value;
+  const errEl = document.getElementById('registerError');
+  const btn = document.getElementById('registerBtn');
+  errEl.textContent = '';
+
+  if(!name || !email || !password){
+    errEl.textContent = 'Barcha maydonlarni to\'ldiring';
+    return;
+  }
+  if(password.length < 6){
+    errEl.textContent = 'Parol kamida 6 belgidan iborat bo\'lishi kerak';
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Yaratilmoqda...';
+  try{
+    const cred = await auth.createUserWithEmailAndPassword(email, password);
+    await cred.user.updateProfile({displayName: name});
+    await db.ref('users/' + cred.user.uid).set({
+      name, email,
+      createdAt: firebase.database.ServerValue.TIMESTAMP
+    });
+    window.location.href = 'dashboard.html';
+  }catch(err){
+    errEl.textContent = mapAuthError(err.code);
+    btn.disabled = false;
+    btn.textContent = 'Hisob ochish';
+  }
+}
+
+function mapAuthError(code){
+  const map = {
+    'auth/email-already-in-use': "Bu email allaqachon ro'yxatdan o'tgan",
+    'auth/invalid-email': "Email noto'g'ri formatda",
+    'auth/weak-password': "Parol juda oddiy",
+    'auth/user-not-found': "Bunday foydalanuvchi topilmadi",
+    'auth/wrong-password': "Parol noto'g'ri",
+    'auth/invalid-credential': "Email yoki parol noto'g'ri",
+    'auth/network-request-failed': "Internet aloqasi yo'q yoki Firebase sozlanmagan",
+  };
+  return map[code] || ("Xatolik: " + code);
+}
+
+// If already logged in, skip straight to dashboard
+auth.onAuthStateChanged(user=>{
+  if(user) window.location.href = 'dashboard.html';
+});
+</script>
+
+</body>
+</html>

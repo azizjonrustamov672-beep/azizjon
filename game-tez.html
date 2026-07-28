@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tezkor Bosish — O'yin Portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .layout{display:grid; grid-template-columns:1fr 280px; gap:20px; align-items:start;}
+  @media (max-width:760px){.layout{grid-template-columns:1fr;}}
+  .game-panel{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px;}
+  .round-info{display:flex; justify-content:space-between; font-family:'Press Start 2P', monospace; font-size:12px; margin-bottom:14px;}
+  .round-info .cyan{color:var(--cyan);} .round-info .coral{color:var(--coral);}
+  #targetBox{
+    height:340px; border-radius:12px; border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center;
+    flex-direction:column; gap:10px;
+    cursor:pointer;
+    background:#3A2D50;
+    transition:background .1s ease;
+    user-select:none;
+  }
+  #targetBox.wait{background:#3A2D50;}
+  #targetBox.go{background:#2F9E6E;}
+  #targetBox.early{background:#B23A3A;}
+  #targetBox .big-text{font-family:'Press Start 2P', monospace; font-size:20px; color:#fff;}
+  .results-list{display:flex; flex-direction:column; gap:8px; margin-top:14px;}
+  .result-row{display:flex; justify-content:space-between; font-size:13px; color:var(--muted); padding:4px 0; border-bottom:1px solid var(--line);}
+  .lb-row{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px;}
+  .lb-row:last-child{border-bottom:none;}
+  .lb-rank{width:22px; font-family:'Press Start 2P', monospace; font-size:11px; color:var(--muted);}
+  .lb-rank.top1{color:var(--gold);} .lb-rank.top2{color:#C7C7D6;} .lb-rank.top3{color:#D89A63;}
+  .lb-name{flex:1; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .lb-score{font-family:'Press Start 2P', monospace; font-size:12px; color:var(--cyan);}
+  .lb-you{background:rgba(79,209,197,0.1); border-radius:6px; padding-left:6px; margin-left:-6px;}
+</style>
+</head>
+<body>
+
+<div class="topnav">
+  <div class="brand">★ O'YIN PORTAL</div>
+  <nav>
+    <a href="dashboard.html">Bosh sahifa</a>
+    <a href="game-yulduz.html">Yulduz terish</a>
+    <a href="game-tez.html" class="active">Tezkor bosish</a>
+    <a href="game-xotira.html">Xotira o'yini</a>
+    <a href="admin.html">Admin</a>
+  </nav>
+  <div class="user-chip">
+    <span class="dot"></span>
+    <span class="avatar-sm" id="avatarInitial">?</span>
+    <span id="userNameChip">...</span>
+    <a href="#" onclick="logout()" style="margin-left:6px; color:var(--muted);" title="Chiqish">⏻</a>
+  </div>
+</div>
+
+<div class="container">
+  <h1 class="pixel" style="font-size:16px; color:var(--gold); margin-bottom:16px;">⚡ TEZKOR BOSISH</h1>
+  <div class="layout">
+    <div class="game-panel">
+      <div class="round-info">
+        <span class="cyan">RAUND: <span id="roundVal">0</span>/5</span>
+        <span class="coral">O'RTACHA: <span id="avgVal">–</span> ms</span>
+      </div>
+      <div id="targetBox" class="wait" onclick="handleClick()">
+        <div class="big-text" id="boxText">BOSHLASH UCHUN BOSING</div>
+      </div>
+      <div class="results-list" id="resultsList"></div>
+    </div>
+    <div class="card">
+      <h3 class="pixel" style="font-size:12px; color:var(--coral); margin-bottom:14px;">🏆 REYTING</h3>
+      <div id="leaderboardList"><div class="info-text">Yuklanmoqda...</div></div>
+    </div>
+  </div>
+</div>
+
+<button id="chatToggle">💬</button>
+<div id="chatPanel">
+  <div class="chat-head">
+    <span>Umumiy chat</span>
+    <span style="cursor:pointer; color:var(--muted);" onclick="document.getElementById('chatPanel').classList.remove('open')">✕</span>
+  </div>
+  <div class="chat-messages" id="chatMessages"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Xabar yozing..." maxlength="300">
+    <button id="chatSendBtn">➤</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-init.js"></script>
+<script>
+let currentUser = null;
+requireLogin((user)=>{
+  currentUser = user;
+  const name = user.displayName || user.email.split('@')[0];
+  document.getElementById('userNameChip').textContent = name;
+  document.getElementById('avatarInitial').textContent = name[0].toUpperCase();
+  initChatWidget(user);
+  loadLeaderboard();
+});
+
+const TOTAL_ROUNDS = 5;
+const box = document.getElementById('targetBox');
+const boxText = document.getElementById('boxText');
+let state = 'idle'; // idle | waiting | go | done
+let round = 0;
+let times = [];
+let goTimestamp = 0;
+let waitTimeout = null;
+
+function handleClick(){
+  if(state === 'idle' || state === 'done'){
+    startRound();
+  } else if(state === 'waiting'){
+    // clicked too early
+    clearTimeout(waitTimeout);
+    box.className = 'early';
+    boxText.textContent = "ERTA! Qayta urinib ko'ring — bosing";
+    state = 'idle';
+  } else if(state === 'go'){
+    const reaction = Date.now() - goTimestamp;
+    times.push(reaction);
+    round++;
+    document.getElementById('roundVal').textContent = round;
+    renderResults();
+    if(round >= TOTAL_ROUNDS){
+      finishGame();
+    } else {
+      box.className = 'wait';
+      boxText.textContent = `${reaction} ms! Keyingi raund uchun bosing`;
+      state = 'idle';
+    }
+  }
+}
+
+function startRound(){
+  box.className = 'wait';
+  boxText.textContent = 'Kutib turing...';
+  state = 'waiting';
+  const delay = 1000 + Math.random()*2500;
+  waitTimeout = setTimeout(()=>{
+    box.className = 'go';
+    boxText.textContent = 'BOSING!';
+    goTimestamp = Date.now();
+    state = 'go';
+  }, delay);
+}
+
+function renderResults(){
+  const el = document.getElementById('resultsList');
+  el.innerHTML = times.map((t,i)=>`<div class="result-row"><span>Raund ${i+1}</span><span>${t} ms</span></div>`).join('');
+  if(times.length){
+    const avg = Math.round(times.reduce((a,b)=>a+b,0)/times.length);
+    document.getElementById('avgVal').textContent = avg;
+  }
+}
+
+function finishGame(){
+  state = 'done';
+  const avg = Math.round(times.reduce((a,b)=>a+b,0)/times.length);
+  box.className = 'wait';
+  boxText.textContent = `Tugadi! O'rtacha: ${avg} ms — qayta boshlash uchun bosing`;
+  submitScore(avg);
+}
+
+async function submitScore(avgMs){
+  if(!currentUser) return;
+  const name = currentUser.displayName || currentUser.email.split('@')[0];
+  const score = Math.max(0, Math.round(2000 - avgMs)); // higher = better, tez reaksiya = ko'p ochko
+  try{
+    await db.ref('scores/tez').push({uid: currentUser.uid, name, score, avgMs, date: firebase.database.ServerValue.TIMESTAMP});
+    loadLeaderboard();
+  }catch(err){
+    console.error(err);
+  }
+  // reset for a fresh run next time
+  round = 0; times = [];
+  document.getElementById('roundVal').textContent = '0';
+}
+
+async function loadLeaderboard(){
+  const listEl = document.getElementById('leaderboardList');
+  try{
+    const snap = await db.ref('scores/tez').orderByChild('score').limitToLast(10).once('value');
+    const data = snap.val();
+    if(!data){ listEl.innerHTML = '<div class="info-text">Hali hech kim o\'ynamagan.</div>'; return; }
+    const entries = Object.values(data).sort((a,b)=>b.score-a.score);
+    listEl.innerHTML = entries.map((e,i)=>{
+      const rankClass = i===0?'top1':i===1?'top2':i===2?'top3':'';
+      const isYou = currentUser && e.uid === currentUser.uid;
+      return `<div class="lb-row ${isYou?'lb-you':''}"><span class="lb-rank ${rankClass}">${i+1}</span><span class="lb-name">${escapeHtml(e.name)}</span><span class="lb-score">${e.avgMs} ms</span></div>`;
+    }).join('');
+  }catch(err){
+    listEl.innerHTML = '<div class="info-text">Reytingni yuklab bo\'lmadi.</div>';
+  }
+}
+</script>
+
+</body>
+</html>

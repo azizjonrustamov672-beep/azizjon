@@ -1,0 +1,52 @@
+{
+  "rules": {
+    "users": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "chat": {
+      "messages": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        ".indexOn": "date",
+        "$msgId": {
+          ".validate": "newData.hasChildren(['uid','name','text']) && newData.child('text').val().length <= 300"
+        }
+      }
+    },
+    "scores": {
+      "yulduz": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        ".indexOn": "score",
+        "$id": {
+          ".validate": "newData.hasChildren(['uid','name','score']) && newData.child('score').isNumber() && newData.child('score').val() <= 5000"
+        }
+      },
+      "tez": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        ".indexOn": "score",
+        "$id": {
+          ".validate": "newData.hasChildren(['uid','name','score']) && newData.child('score').isNumber() && newData.child('score').val() <= 2000"
+        }
+      },
+      "xotira": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        ".indexOn": "score",
+        "$id": {
+          ".validate": "newData.hasChildren(['uid','name','score']) && newData.child('score').isNumber() && newData.child('score').val() <= 1000"
+        }
+      }
+    }
+  }
+}

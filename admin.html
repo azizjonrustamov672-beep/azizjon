@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin — O'yin Portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  .stats-row{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:26px;}
+  @media (max-width:700px){.stats-row{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px;}
+  .stat .num{font-family:'Press Start 2P', monospace; font-size:20px; color:var(--gold);}
+  .stat .label{font-size:12px; color:var(--muted); margin-top:6px;}
+  .section-title{font-family:'Press Start 2P', monospace; font-size:13px; color:var(--coral); margin:28px 0 14px 0;}
+  table{width:100%; border-collapse:collapse; background:var(--panel); border-radius:12px; overflow:hidden; border:1px solid var(--line);}
+  th{text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); padding:12px 14px; border-bottom:1px solid var(--line);}
+  td{padding:12px 14px; font-size:14px; border-bottom:1px solid var(--line);}
+  tbody tr:last-child td{border-bottom:none;}
+  .status-dot{width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px;}
+  .status-dot.online{background:var(--ok);} .status-dot.offline{background:var(--off);}
+  .lb-mini{display:flex; flex-direction:column; gap:8px;}
+  .lb-mini .row{display:flex; justify-content:space-between; font-size:13px; padding:6px 0; border-bottom:1px solid var(--line);}
+  .lb-mini .row:last-child{border-bottom:none;}
+  .denied{text-align:center; padding:80px 20px; color:var(--muted);}
+</style>
+</head>
+<body>
+
+<div class="topnav">
+  <div class="brand">★ O'YIN PORTAL</div>
+  <nav>
+    <a href="dashboard.html">Bosh sahifa</a>
+    <a href="game-yulduz.html">Yulduz terish</a>
+    <a href="game-tez.html">Tezkor bosish</a>
+    <a href="game-xotira.html">Xotira o'yini</a>
+    <a href="admin.html" class="active">Admin</a>
+  </nav>
+  <div class="user-chip">
+    <span class="dot"></span>
+    <span class="avatar-sm" id="avatarInitial">?</span>
+    <span id="userNameChip">...</span>
+    <a href="#" onclick="logout()" style="margin-left:6px; color:var(--muted);" title="Chiqish">⏻</a>
+  </div>
+</div>
+
+<div class="container" id="mainContainer" style="display:none;">
+  <h1 class="pixel" style="font-size:16px; color:var(--gold); margin-bottom:20px;">⚙ ADMIN PANEL</h1>
+
+  <div class="stats-row" id="statsRow">
+    <div class="stat"><div class="num" id="statTotalUsers">–</div><div class="label">Jami foydalanuvchi</div></div>
+    <div class="stat"><div class="num" id="statOnline">–</div><div class="label">Hozir online</div></div>
+    <div class="stat"><div class="num" id="statGamesPlayed">–</div><div class="label">Jami o'ynalgan sessiyalar</div></div>
+    <div class="stat"><div class="num" id="statChatMessages">–</div><div class="label">Chat xabarlari</div></div>
+  </div>
+
+  <h3 class="section-title">👥 FOYDALANUVCHILAR</h3>
+  <table>
+    <thead><tr><th>Ism</th><th>Email</th><th>Holat</th><th>Ro'yxatdan o'tgan</th></tr></thead>
+    <tbody id="usersTableBody"></tbody>
+  </table>
+
+  <h3 class="section-title">🏆 O'YINLAR BO'YICHA ENG YAXSHI NATIJALAR</h3>
+  <div class="stats-row" style="grid-template-columns:repeat(3,1fr);">
+    <div class="card"><strong>⭐ Yulduz terish</strong><div class="lb-mini" id="lbYulduz"></div></div>
+    <div class="card"><strong>⚡ Tezkor bosish</strong><div class="lb-mini" id="lbTez"></div></div>
+    <div class="card"><strong>🧠 Xotira o'yini</strong><div class="lb-mini" id="lbXotira"></div></div>
+  </div>
+</div>
+
+<div class="container denied" id="deniedBox" style="display:none;">
+  <div class="pixel" style="font-size:15px; color:var(--coral); margin-bottom:12px;">KIRISH TAQIQLANGAN</div>
+  <p>Bu sahifa faqat adminlar uchun.</p>
+</div>
+
+<button id="chatToggle">💬</button>
+<div id="chatPanel">
+  <div class="chat-head">
+    <span>Umumiy chat</span>
+    <span style="cursor:pointer; color:var(--muted);" onclick="document.getElementById('chatPanel').classList.remove('open')">✕</span>
+  </div>
+  <div class="chat-messages" id="chatMessages"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Xabar yozing..." maxlength="300">
+    <button id="chatSendBtn">➤</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-init.js"></script>
+<script>
+/*
+  ADMIN RO'YXATI — o'z email manzilingizni shu yerga qo'shing.
+  DIQQAT: bu faqat interfeysni yashiradi. Haqiqiy himoya uchun
+  Firebase Realtime Database Rules ichida ham shu emaillarga mos
+  UID larni tekshirish kerak (masalan /admins/{uid}: true tugunini
+  yaratib, .write qoidalarini shu tugun bilan cheklang).
+*/
+const ADMIN_EMAILS = ['admin@example.com'];
+
+requireLogin((user)=>{
+  const name = user.displayName || user.email.split('@')[0];
+  document.getElementById('userNameChip').textContent = name;
+  document.getElementById('avatarInitial').textContent = name[0].toUpperCase();
+  initChatWidget(user);
+
+  if(ADMIN_EMAILS.includes(user.email)){
+    document.getElementById('mainContainer').style.display = 'block';
+    loadAdminData();
+  } else {
+    document.getElementById('deniedBox').style.display = 'block';
+  }
+});
+
+async function loadAdminData(){
+  const [usersSnap, presenceSnap, yulduzSnap, tezSnap, xotiraSnap, chatSnap] = await Promise.all([
+    db.ref('users').once('value'),
+    db.ref('presence').once('value'),
+    db.ref('scores/yulduz').once('value'),
+    db.ref('scores/tez').once('value'),
+    db.ref('scores/xotira').once('value'),
+    db.ref('chat/messages').once('value'),
+  ]);
+
+  const users = usersSnap.val() || {};
+  const presence = presenceSnap.val() || {};
+  const yulduz = Object.values(yulduzSnap.val() || {});
+  const tez = Object.values(tezSnap.val() || {});
+  const xotira = Object.values(xotiraSnap.val() || {});
+  const chatCount = Object.keys(chatSnap.val() || {}).length;
+
+  const userIds = Object.keys(users);
+  const onlineCount = userIds.filter(uid => presence[uid] && presence[uid].online).length;
+
+  document.getElementById('statTotalUsers').textContent = userIds.length;
+  document.getElementById('statOnline').textContent = onlineCount;
+  document.getElementById('statGamesPlayed').textContent = yulduz.length + tez.length + xotira.length;
+  document.getElementById('statChatMessages').textContent = chatCount;
+
+  const tbody = document.getElementById('usersTableBody');
+  tbody.innerHTML = userIds.map(uid=>{
+    const u = users[uid];
+    const isOnline = presence[uid] && presence[uid].online;
+    const created = u.createdAt ? new Date(u.createdAt).toLocaleDateString('uz-UZ') : '–';
+    return `<tr>
+      <td>${escapeHtml(u.name || '–')}</td>
+      <td>${escapeHtml(u.email || '–')}</td>
+      <td><span class="status-dot ${isOnline?'online':'offline'}"></span>${isOnline?'Online':'Offline'}</td>
+      <td>${created}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="4" style="color:var(--muted);">Foydalanuvchilar yo\'q</td></tr>';
+
+  renderMiniLeaderboard('lbYulduz', yulduz, 'score');
+  renderMiniLeaderboard('lbTez', tez, 'score', 'avgMs', 'ms');
+  renderMiniLeaderboard('lbXotira', xotira, 'score');
+}
+
+function renderMiniLeaderboard(elId, entries, sortKey, displayKey, suffix){
+  const el = document.getElementById(elId);
+  if(!entries.length){ el.innerHTML = '<div class="info-text">Ma\'lumot yo\'q</div>'; return; }
+  const top5 = [...entries].sort((a,b)=>b[sortKey]-a[sortKey]).slice(0,5);
+  el.innerHTML = top5.map(e=>{
+    const val = displayKey ? `${e[displayKey]}${suffix||''}` : e[sortKey];
+    return `<div class="row"><span>${escapeHtml(e.name)}</span><span style="color:var(--cyan);">${val}</span></div>`;
+  }).join('');
+}
+</script>
+
+</body>
+</html>
