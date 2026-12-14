@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>Zero Trust Security Simulator</title>
+<meta name="claude:search" content="Zero Trust xavfsizlik modeli uchun interaktiv simulyator. Login, parol, qurilma, IP va huquqlarni bosqichma-bosqich tekshirish, hujum simulyatsiyalari, VPN bilan taqqoslash va jonli dashboard. O‘zbek tilida, qorong‘i dizayn."/>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+<style>
+body{background:#030714;color:#e2e8f0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.grid-bg{background-image:linear-gradient(rgba(0,229,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,.05) 1px,transparent 1px);background-size:40px 40px}
+.card{background:linear-gradient(180deg,rgba(15,30,70,.6),rgba(5,10,30,.85));border:1px solid rgba(0,229,255,.18);border-radius:16px;backdrop-filter:blur(6px)}
+.neon-b{box-shadow:0 0 18px rgba(0,229,255,.35)}
+.fade{animation:fade .5s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.flow{stroke-dasharray:6 6;animation:dash 1.2s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-24}}
+.pop{animation:pop .4s ease}
+@keyframes pop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
+.pulse{animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+input,select{background:#0a1431;border:1px solid rgba(0,229,255,.25);color:#e2e8f0;border-radius:10px;padding:8px 12px;outline:none;width:100%}
+input:focus,select:focus{border-color:#00e5ff;box-shadow:0 0 0 2px rgba(0,229,255,.2)}
+.btn{background:linear-gradient(90deg,#0ea5e9,#00e5ff);color:#02101f;font-weight:700;border-radius:10px;padding:9px 16px;transition:.2s;cursor:pointer}
+.btn:hover:not(:disabled){filter:brightness(1.12);transform:translateY(-1px)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn2{border:1px solid rgba(248,113,113,.5);color:#fca5a5;border-radius:10px;padding:8px 14px;cursor:pointer;transition:.2s}
+.btn2:hover{background:rgba(248,113,113,.12)}
+</style>
+</head>
+<body class="grid-bg min-h-screen">
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect} = React;
+
+const DEFAULT_USERS=[
+ {id:1,login:'admin',pass:'111',role:'admin',name:'Aziz (Admin)'},
+ {id:2,login:'talaba',pass:'222',role:'talaba',name:'Nodira (Talaba)'},
+ {id:3,login:'mehmon',pass:'333',role:'mehmon',name:'Bobur (Mehmon)'},
+];
+const ROLES={
+ admin:{label:'Admin',res:['Baholar','Profil','Foydalanuvchilar','Tizim sozlamalari','Maxfiy hisobotlar','Ochiq e’lonlar']},
+ talaba:{label:'Talaba',res:['Baholar','Profil']},
+ mehmon:{label:'Mehmon',res:['Ochiq e’lonlar']},
+};
+const RESOURCES=['Baholar','Profil','Foydalanuvchilar','Tizim sozlamalari','Maxfiy hisobotlar','Ochiq e’lonlar'];
+const DEVICES=[{id:'trusted',label:'Ro‘yxatdan o‘tgan noutbuk',ok:true},{id:'untrusted',label:'Noma’lum telefon',ok:false}];
+const IPS=[{ip:'10.0.0.15',label:'Ichki tarmoq',bad:false},{ip:'94.141.12.8',label:'Tashqi (ishonchli)',bad:false},{ip:'185.220.101.4',label:'Shubhali (Tor tuguni)',bad:true}];
+const TITLES=['Login va parolni tekshirish','Foydalanuvchi shaxsini aniqlash','Qurilma xavfsizligini tekshirish','IP manzilni tekshirish','Foydalanuvchi huquqlarini tekshirish','Yakuniy xavfsizlik qarori'];
+const DEF_ATT={login:'admin',pass:'111',device:'trusted',ip:'10.0.0.15',resource:'Baholar'};
+const ATTACKS=[
+ {t:'Noto‘g‘ri parol bilan kirish',d:'Admin hisobiga 999 parol bilan urinish.',att:{login:'admin',pass:'999',device:'trusted',ip:'10.0.0.15',resource:'Tizim sozlamalari'}},
+ {t:'Ruxsatsiz foydalanuvchi',d:'Tizimda mavjud bo‘lmagan "hacker" hisobi bilan kirish.',att:{login:'hacker',pass:'000',device:'trusted',ip:'10.0.0.15',resource:'Baholar'}},
+ {t:'Ishonchsiz qurilma',d:'To‘g‘ri parol, lekin noma’lum telefondan kirish.',att:{login:'admin',pass:'111',device:'untrusted',ip:'10.0.0.15',resource:'Foydalanuvchilar'}},
+ {t:'Shubhali IP manzil',d:'Talaba hisobi shubhali tarmoqdan kirmoqda.',att:{login:'talaba',pass:'222',device:'trusted',ip:'185.220.101.4',resource:'Baholar'}},
+ {t:'Ruxsatsiz ma’lumotga kirish',d:'Mehmon maxfiy hisobotlarni ochmoqchi.',att:{login:'mehmon',pass:'333',device:'trusted',ip:'10.0.0.15',resource:'Maxfiy hisobotlar'}},
+];
+const rnd=a=>a[Math.floor(Math.random()*a.length)];
+const now=()=>new Date().toTimeString().slice(0,8);
+
+// Zero Trust tekshiruv dvigateli: barcha bo‘limlar shu funksiyadan foydalanadi
+function evaluate(att,users,st){
+  const u=users.find(x=>x.login===att.login);
+  const dev=DEVICES.find(d=>d.id===att.device);
+  const ipo=IPS.find(i=>i.ip===att.ip);
+  const canRes=!!u&&ROLES[u.role].res.includes(att.resource);
+  const checks=[
+    {ok:!!u&&u.pass===att.pass,text:!u?'Bunday login tizimda yo‘q. Ruxsatsiz urinish.':u.pass===att.pass?'Login va parol mos keldi.':'Parol noto‘g‘ri. Kirish rad etildi.'},
+    {ok:!!u,text:u?`Shaxs aniqlandi: ${u.name}, rol: ${ROLES[u.role].label}.`:'Shaxs aniqlanmadi — ishonch yo‘q.'},
+    {ok:dev.ok||!st.device,text:dev.ok?'Qurilma ro‘yxatdan o‘tgan va xavfsiz.':st.device?'Qurilma noma’lum yoki himoyasiz. Ruxsat berilmaydi.':'Qurilma tekshiruvi o‘chirilgan — qurilma baholanmadi.'},
+    {ok:!ipo.bad||!st.ip,text:ipo.bad?(st.ip?`${att.ip} shubhali manzil sifatida belgilangan.`:`${att.ip} shubhali, lekin IP tekshiruvi o‘chirilgan.`):`${att.ip} — ishonchli manzil.`},
+    {ok:canRes,text:!u?'Huquqni tekshirib bo‘lmadi.':canRes?`"${att.resource}" resursiga ruxsat bor.`:`"${att.resource}" ${ROLES[u.role].label} roli uchun yopiq.`},
+  ];
+  const failIdx=checks.findIndex(c=>!c.ok);
+  const allowed=failIdx===-1;
+  const cat=failIdx===-1?'':failIdx===0?(u?'parol':'ruxsatsiz'):failIdx===2?'ishonchsiz':failIdx===3?'shubhali':'ruxsatsiz-data';
+  return {checks,failIdx,allowed,cat,u,
+    decision:allowed?'RUXSAT BERILDI. Foydalanuvchi faqat o‘z rolidagi resurslarga kiradi.':'RAD ETILDI. Zero Trust ishonchni tasdiqlay olmadi, kirish bloklandi.'};
+}
+const statusOf=(r,i)=> i===5?(r.allowed?'ok':'fail'):(r.failIdx===-1||i<=r.failIdx)?(r.checks[i].ok?'ok':'fail'):'skip';
+const textOf=(r,i)=> i===5?r.decision:statusOf(r,i)==='skip'?'Oldingi tekshiruvda xatolik topildi — bu bosqich to‘xtatildi.':r.checks[i].text;
+
+function Badge({st}){
+  const base="w-8 h-8 shrink-0 rounded-full grid place-items-center font-bold text-sm border";
+  if(st==='checking') return <div className={base+" border-cyan-400 border-t-transparent animate-spin"}/>;
+  if(st==='ok') return <div className={base+" border-emerald-400 text-emerald-300 bg-emerald-500/15 shadow-[0_0_14px_rgba(52,211,153,.5)] pop"}>✓</div>;
+  if(st==='fail') return <div className={base+" border-red-500 text-red-400 bg-red-500/15 shadow-[0_0_14px_rgba(248,113,113,.5)] pop"}>✕</div>;
+  if(st==='skip') return <div className={base+" border-slate-600 text-slate-500"}>—</div>;
+  return <div className={base+" border-slate-700 text-slate-600"}>○</div>;
+}
+function Steps({r,cur}){
+  return <div className="space-y-2.5">{TITLES.map((t,i)=>{
+    const st=cur===undefined?statusOf(r,i):i<cur?statusOf(r,i):i===cur?'checking':'pending';
+    const color=st==='ok'?'text-emerald-300':st==='fail'?'text-red-400':'text-slate-400';
+    return <div key={i} className="fade flex gap-3 items-start rounded-xl border border-cyan-900/40 bg-[#07102a]/70 p-3">
+      <Badge st={st}/>
+      <div className="min-w-0">
+        <div className="font-semibold text-sm">{i+1}. {t}</div>
+        <div className={`text-xs mt-0.5 ${color}`}>{st==='pending'?'Kutilmoqda…':st==='checking'?'Tekshirilmoqda…':textOf(r,i)}</div>
+      </div>
+    </div>;
+  })}</div>;
+}
+function Decision({r}){
+  return r.allowed
+    ?<span className="px-4 py-2 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400 shadow-[0_0_18px_rgba(52,211,153,.4)] font-bold text-sm">RUXSAT</span>
+    :<span className="px-4 py-2 rounded-full bg-red-500/15 text-red-400 border border-red-500 shadow-[0_0_18px_rgba(248,113,113,.4)] font-bold text-sm">RAD ETILDI</span>;
+}
+function Field({label,children}){
+  return <label className="block"><span className="text-xs text-slate-400">{label}</span><div className="mt-1">{children}</div></label>;
+}
+
+function Home({go}){
+  const steps=[['Kim so‘rayapti?','Foydalanuvchi login va parol bilan o‘zini tanitadi.'],['Qayerdan?','Qurilma va IP manzil holati baholanadi.'],['Nima qila oladi?','Rol va so‘ralgan resurs bo‘yicha huquq tekshiriladi.'],['Qaror','Hamma tekshiruv o‘tsa — ruxsat, aks holda rad.']];
+  const principles=[['Hech kimga ishonma','Ichki tarmoq ham, tashqi tarmoq ham — har bir so‘rov tekshiriladi.'],['Doimiy tekshiruv','Kirish bir marta emas, har bir so‘rovda tasdiqlanadi.'],['Eng kam huquq','Foydalanuvchi faqat vazifasi uchun zarur resursni ko‘radi.'],['Buzilishni taxmin qil','Tizim xavf ostida deb hisoblanadi, zararni cheklash uchun loyihalanadi.']];
+  return <div className="space-y-10">
+    <section className="card p-8 md:p-12 relative overflow-hidden fade">
+      <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-cyan-500/20 blur-3xl"/>
+      <div className="relative">
+        <span className="text-xs tracking-[.3em] text-cyan-300">ZERO TRUST · INTERAKTIV LABORATORIYA</span>
+        <h1 className="text-4xl md:text-6xl font-black mt-3 leading-tight">Zero Trust <span className="bg-gradient-to-r from-cyan-300 to-emerald-300 bg-clip-text text-transparent">Security Simulator</span></h1>
+        <p className="text-2xl md:text-3xl font-bold text-red-400 mt-4">Never Trust, Always Verify</p>
+        <p className="text-slate-300 mt-2">Ishonchsiz, har doim tekshir.</p>
+        <div className="flex gap-3 mt-8 flex-wrap">
+          <button className="btn" onClick={()=>go('sim')}>Simulyatorni boshlash</button>
+          <button className="btn2" onClick={()=>go('attack')}>Hujumlarni ko‘rish</button>
+        </div>
+      </div>
+    </section>
+    <section className="grid md:grid-cols-2 gap-6">
+      <div className="card p-6">
+        <h2 className="text-xl font-bold text-cyan-300 mb-3">Zero Trust nima?</h2>
+        <p className="text-slate-300 leading-relaxed">Zero Trust — tarmoq ichida ham, tashqarisida ham foydalanuvchi yoki qurilmaga avtomatik ishonmaslik modeli. Har bir kirish urinishi alohida tekshiriladi: kim, qayerdan, qanday qurilmadan va qanday huquq bilan.</p>
+      </div>
+      <div className="card p-6">
+        <h2 className="text-xl font-bold text-cyan-300 mb-3">Qanday ishlaydi?</h2>
+        <ol className="space-y-3">{steps.map(([t,d],i)=><li key={t} className="flex gap-3">
+          <span className="w-7 h-7 shrink-0 rounded-lg bg-cyan-400/15 text-cyan-300 grid place-items-center text-sm font-bold">{i+1}</span>
+          <div><div className="font-semibold">{t}</div><div className="text-sm text-slate-400">{d}</div></div>
+        </li>)}</ol>
+      </div>
+    </section>
+    <section>
+      <h2 className="text-2xl font-black mb-4">Asosiy xavfsizlik tamoyillari</h2>
+      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">{principles.map(([t,d])=><div key={t} className="card p-5 hover:-translate-y-1 transition">
+        <div className="text-emerald-300 text-2xl mb-2">◆</div><div className="font-bold">{t}</div><p className="text-sm text-slate-400 mt-1">{d}</p>
+      </div>)}</div>
+    </section>
+    <section className="card p-6">
+      <h2 className="text-xl font-bold mb-4">Tizimning umumiy diagrammasi</h2>
+      <svg viewBox="0 0 920 170" className="w-full h-auto">
+        {[['Foydalanuvchi','login + parol',10,'#22d3ee'],['Qurilma','holati',250,'#38bdf8'],['Zero Trust nazorati','siyosat mexanizmi',490,'#34d399'],['Resurs','ma’lumot / xizmat',730,'#f87171']].map(([t,s,x,c])=>(
+          <g key={t}>
+            <rect x={x} y="50" width="180" height="70" rx="14" fill="#07102a" stroke={c} strokeWidth="1.5"/>
+            <text x={x+90} y="80" textAnchor="middle" fill={c} fontSize="15" fontWeight="700">{t}</text>
+            <text x={x+90} y="103" textAnchor="middle" fill="#94a3b8" fontSize="12">{s}</text>
+          </g>))}
+        {[190,430,670].map(x=><line key={x} x1={x} y1="85" x2={x+60} y2="85" stroke="#22d3ee" strokeWidth="2" className="flow"/>)}
+        <text x="460" y="25" textAnchor="middle" fill="#64748b" fontSize="12">Har bir bosqich ruxsatni qayta tekshiradi</text>
+      </svg>
+    </section>
+  </div>;
+}
+
+function Roles(){
+  const info=[
+    ['Admin',[[true,'Barcha ma’lumotlarni ko‘rish'],[true,'Foydalanuvchilarni boshqarish'],[true,'Tizim sozlamalarini o‘zgartirish']]],
+    ['Talaba',[[true,'Faqat baholarni ko‘rish'],[true,'O‘z profilini ko‘rish'],[false,'Boshqa foydalanuvchilarni boshqarish']]],
+    ['Mehmon',[[true,'Cheklangan kirish'],[false,'Maxfiy ma’lumotlarga ruxsat yo‘q']]],
+  ];
+  return <div className="grid md:grid-cols-3 gap-4">{info.map(([role,items])=><div key={role} className="card p-5">
+    <div className="font-bold text-cyan-300 mb-3">{role} huquqlari</div>
+    <ul className="space-y-2 text-sm">{items.map(([ok,t])=><li key={t} className={ok?'text-slate-200':'text-slate-500'}><span className={ok?'text-emerald-400':'text-red-400'}>{ok?'✓':'✕'}</span> {t}</li>)}</ul>
+  </div>)}</div>;
+}
+
+function Simulator({users,settings,addLog}){
+  const [att,setAtt]=useState(DEF_ATT);
+  const [run,setRun]=useState(null);
+  const busy=!!run&&run.idx<6;
+  useEffect(()=>{
+    if(!run) return;
+    if(run.idx<6){const t=setTimeout(()=>setRun(x=>({...x,idx:x.idx+1})),800);return()=>clearTimeout(t);}
+    if(!run.logged){addLog(run.att,run.r);setRun(x=>({...x,logged:true}));}
+  },[run]);
+  const set=(k,v)=>setAtt(a=>({...a,[k]:v}));
+  const start=()=>setRun({att,r:evaluate(att,users,settings),idx:0,logged:false});
+  const u=run?run.r.u:null;
+  return <div className="space-y-8">
+    <div className="grid lg:grid-cols-5 gap-6">
+      <div className="card p-6 lg:col-span-2 space-y-4 fade">
+        <div>
+          <h3 className="font-bold text-cyan-300 text-lg">Tizimga kirish</h3>
+          <p className="text-xs text-slate-400">Demo hisoblar: admin/111, talaba/222, mehmon/333</p>
+        </div>
+        <div className="flex gap-2 flex-wrap">{[['admin','111','Admin'],['talaba','222','Talaba'],['mehmon','333','Mehmon']].map(([l,p,n])=>
+          <button key={l} onClick={()=>setAtt(a=>({...a,login:l,pass:p}))} className="px-3 py-1 text-xs rounded-full border border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/10">{n}</button>)}</div>
+        <Field label="Login"><input value={att.login} onChange={e=>set('login',e.target.value)}/></Field>
+        <Field label="Parol"><input type="password" value={att.pass} onChange={e=>set('pass',e.target.value)}/></Field>
+        <Field label="Qurilma"><select value={att.device} onChange={e=>set('device',e.target.value)}>{DEVICES.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></Field>
+        <Field label="IP manzil"><select value={att.ip} onChange={e=>set('ip',e.target.value)}>{IPS.map(i=><option key={i.ip} value={i.ip}>{i.ip} — {i.label}</option>)}</select></Field>
+        <Field label="So‘ralayotgan resurs"><select value={att.resource} onChange={e=>set('resource',e.target.value)}>{RESOURCES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
+        <div className="flex gap-2">
+          <button className="btn flex-1" disabled={busy} onClick={start}>{busy?'Tekshirilmoqda…':'Kirishni sinash'}</button>
+          <button className="btn2" onClick={()=>setRun(null)}>Tozalash</button>
+        </div>
+      </div>
+      <div className="card p-6 lg:col-span-3 space-y-4 min-h-[420px]">
+        {!run?<div className="h-full min-h-[360px] grid place-items-center text-center text-slate-400">
+          <div><div className="text-5xl mb-3">🔐</div>Kirishni sinab ko‘ring — 6 ta tekshiruv shu yerda bosqichma-bosqich bajariladi.</div>
+        </div>:<>
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h3 className="font-bold">Tekshiruv jarayoni</h3>
+            {!busy&&<Decision r={run.r}/>}
+          </div>
+          <Steps r={run.r} cur={busy?run.idx:undefined}/>
+          {!busy&&<>
+            <div className={`fade rounded-xl p-4 border text-sm ${run.r.allowed?'border-emerald-400/50 bg-emerald-500/10 text-emerald-200':'border-red-500/50 bg-red-500/10 text-red-300'}`}>{run.r.decision}</div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">{RESOURCES.map(x=>{
+              const ok=!!u&&ROLES[u.role].res.includes(x);
+              return <div key={x} className={`rounded-lg p-2 text-xs border ${ok?'border-emerald-400/50 text-emerald-300':'border-red-500/30 text-red-400/80'}`}>{ok?'✓ ':'🔒 '}{x}</div>;
+            })}</div>
+          </>}
+        </>}
+      </div>
+    </div>
+    <Roles/>
+  </div>;
+}
+
+function Attacks({users,settings,addLog}){
+  const [sel,setSel]=useState(null);
+  const run=s=>{const r=evaluate(s.att,users,settings);addLog(s.att,r);setSel({s,r});};
+  return <div className="space-y-6">
+    <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">{ATTACKS.map(s=>
+      <div key={s.t} className="card p-5 flex flex-col gap-3">
+        <div className="text-red-400 text-xs font-bold uppercase tracking-widest">Hujum</div>
+        <h4 className="font-bold">{s.t}</h4>
+        <p className="text-sm text-slate-400 flex-1">{s.d}</p>
+        <button className="btn2" onClick={()=>run(s)}>Simulyatsiya qilish</button>
+      </div>)}
+    </div>
+    {sel&&<div className="card p-6 fade">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h3 className="font-bold text-lg">{sel.s.t}</h3><Decision r={sel.r}/>
+      </div>
+      <Steps r={sel.r}/>
+    </div>}
+  </div>;
+}
+
+function Vpn({users,settings,addLog}){
+  const [vpn,setVpn]=useState(true);
+  const [att,setAtt]=useState({login:'mehmon',pass:'333',device:'untrusted',ip:'10.0.0.15',resource:'Maxfiy hisobotlar'});
+  const [r,setR]=useState(null);
+  const set=(k,v)=>setAtt(a=>({...a,[k]:v}));
+  const test=()=>{const res=evaluate(att,users,settings);addLog(att,res);setR(res);};
+  const cmp=[
+    ['VPN','Trafikni shifrlaydi, ulanishni tunnelga oladi','Foydalanuvchini tekshirmaydi','Ulangan har kim ichki tarmoqqa kirishi mumkin'],
+    ['Zero Trust','Har bir so‘rovda kimligini tekshiradi','Qurilma holatini baholaydi','Faqat zarur resursga ruxsat beradi, VPN bo‘lsa ham'],
+  ];
+  return <div className="space-y-6">
+    <div className="grid md:grid-cols-2 gap-4">{cmp.map(([n,...items],i)=><div key={n} className={`card p-6 ${i===1?'border-emerald-400/40':''}`}>
+      <div className={`font-black text-xl mb-3 ${i===1?'text-emerald-300':'text-sky-300'}`}>{n}</div>
+      <ul className="space-y-2 text-sm text-slate-300">{items.map(t=><li key={t}>• {t}</li>)}</ul>
+    </div>)}</div>
+    <div className="card p-6 grid lg:grid-cols-5 gap-6">
+      <div className="lg:col-span-2 space-y-4">
+        <h3 className="font-bold text-cyan-300">VPN sinovi</h3>
+        <button onClick={()=>setVpn(v=>!v)} className={`w-full px-4 py-2 rounded-lg border font-bold ${vpn?'border-cyan-400 text-cyan-300 neon-b':'border-slate-600 text-slate-400'}`}>VPN: {vpn?'ULANGAN':'ULANMAGAN'}</button>
+        <p className="text-xs text-slate-400">VPN holati tunnelni ko‘rsatadi, lekin qarorga ta’sir qilmaydi: Zero Trust faqat foydalanuvchi va qurilmani tekshiradi.</p>
+        <Field label="Login"><input value={att.login} onChange={e=>set('login',e.target.value)}/></Field>
+        <Field label="Parol"><input type="password" value={att.pass} onChange={e=>set('pass',e.target.value)}/></Field>
+        <Field label="Qurilma"><select value={att.device} onChange={e=>set('device',e.target.value)}>{DEVICES.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></Field>
+        <Field label="Resurs"><select value={att.resource} onChange={e=>set('resource',e.target.value)}>{RESOURCES.map(x=><option key={x} value={x}>{x}</option>)}</select></Field>
+        <button className="btn w-full" onClick={test}>Tekshirish</button>
+      </div>
+      <div className="lg:col-span-3 space-y-3">
+        {!r?<div className="text-slate-400 text-sm py-10 text-center">Sozlamalarni tanlab, “Tekshirish” tugmasini bosing.</div>:<>
+          <div className="flex items-center justify-between flex-wrap gap-2"><span className="text-sm text-slate-400">VPN {vpn?'ulangan':'ulanmagan'} holatida natija:</span><Decision r={r}/></div>
+          <Steps r={r}/>
+        </>}
+      </div>
+    </div>
+  </div>;
+}
+
+function Dash({logs,users,live,setLive}){
+  const total=logs.length, ok=logs.filter(l=>l.allowed).length, bad=total-ok;
+  const threats=logs.filter(l=>!l.allowed&&l.cat!=='parol').length;
+  const pct=total?Math.round(ok/total*100):0;
+  const stats=[['Jami urinishlar',total,'text-cyan-300'],['Muvaffaqiyatli',ok,'text-emerald-300'],['Rad etilgan',bad,'text-red-400'],['Xavf aniqlandi',threats,'text-amber-300'],['Foydalanuvchilar',users.length,'text-sky-300']];
+  const bars=[['Jami',total,'from-cyan-400 to-sky-500'],['Muvaffaqiyatli',ok,'from-emerald-300 to-emerald-500'],['Rad etilgan',bad,'from-red-400 to-red-600'],['Xavf',threats,'from-amber-300 to-amber-500']];
+  return <div className="space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl font-black">Xavfsizlik Dashboard</h2>
+      <button onClick={()=>setLive(l=>!l)} className={`px-4 py-2 rounded-lg border text-sm ${live?'border-emerald-400 text-emerald-300':'border-slate-600 text-slate-400'}`}>
+        <span className={`inline-block w-2 h-2 rounded-full mr-2 ${live?'bg-emerald-400 pulse':'bg-slate-500'}`}/>{live?'Jonli demo: yoqilgan':'Jonli demo: o‘chirilgan'}
+      </button>
+    </div>
+    <div className="grid grid-cols-2 xl:grid-cols-5 gap-4">{stats.map(([l,v,c])=><div key={l} className="card p-5 fade">
+      <div className="text-xs text-slate-400">{l}</div><div className={`text-3xl font-black mt-1 ${c}`}>{v}</div>
+    </div>)}</div>
+    <div className="grid lg:grid-cols-3 gap-6">
+      <div className="card p-6 lg:col-span-2">
+        <h3 className="font-bold mb-4">Urinishlar diagrammasi</h3>
+        {bars.map(([l,v,g])=><div key={l} className="mb-3">
+          <div className="flex justify-between text-xs text-slate-400 mb-1"><span>{l}</span><span>{v}</span></div>
+          <div className="h-3 rounded-full bg-slate-800 overflow-hidden"><div className={`h-full rounded-full bg-gradient-to-r ${g} transition-all duration-700`} style={{width:`${total?v/total*100:0}%`}}/></div>
+        </div>)}
+      </div>
+      <div className="card p-6 flex flex-col items-center justify-center">
+        <h3 className="font-bold mb-4 self-start">Muvaffaqiyat nisbati</h3>
+        <div className="w-44 h-44 rounded-full grid place-items-center transition-all duration-700" style={{background:total?`conic-gradient(#34d399 0 ${pct}%, #f87171 ${pct}% 100%)`:'#1e293b'}}>
+          <div className="w-32 h-32 rounded-full bg-[#050b1f] grid place-items-center text-center"><div><div className="text-2xl font-black">{pct}%</div><div className="text-[10px] text-slate-400">ruxsat</div></div></div>
+        </div>
+        <div className="text-xs text-slate-400 mt-4 flex gap-4"><span>🟢 Ruxsat</span><span>🔴 Rad</span></div>
+      </div>
+    </div>
+  </div>;
+}
+
+function Journal({logs}){
+  const L={'ruxsatsiz':'Ruxsatsiz foydalanuvchi','parol':'Noto‘g‘ri parol','ishonchsiz':'Ishonchsiz qurilma','shubhali':'Shubhali IP','ruxsatsiz-data':'Ruxsatsiz ma’lumot'};
+  return <div className="card overflow-x-auto fade">
+    <table className="w-full text-sm min-w-[720px]">
+      <thead className="text-left text-xs uppercase text-cyan-300/80 bg-cyan-400/5"><tr>{['Vaqt','Foydalanuvchi','IP manzil','Qurilma holati','Amal','Natija'].map(h=><th key={h} className="p-3 font-semibold">{h}</th>)}</tr></thead>
+      <tbody>
+        {logs.length===0&&<tr><td colSpan={6} className="p-8 text-center text-slate-500">Hozircha yozuv yo‘q. Simulyatorda kirishni sinab ko‘ring.</td></tr>}
+        {logs.map(l=><tr key={l.id} className="fade border-t border-cyan-900/30 hover:bg-cyan-400/5">
+          <td className="p-3 font-mono text-xs">{l.time}</td>
+          <td className="p-3">{l.user}</td>
+          <td className="p-3 font-mono text-xs">{l.ip}</td>
+          <td className="p-3 text-xs">{l.device}</td>
+          <td className="p-3 text-xs">{l.action}</td>
+          <td className="p-3">{l.allowed?<span className="text-emerald-300">✓ Ruxsat</span>:<span className="text-red-400">✕ Rad: {L[l.cat]||'—'}</span>}</td>
+        </tr>)}
+      </tbody>
+    </table>
+  </div>;
+}
+
+function Admin({users,setUsers,settings,setSettings}){
+  const [f,setF]=useState({login:'',pass:'',role:'mehmon',name:''});
+  const upd=(id,k,v)=>setUsers(U=>U.map(u=>u.id===id?{...u,[k]:v}:u));
+  const del=id=>setUsers(U=>U.filter(u=>u.id!==id));
+  const add=()=>{if(!f.login||!f.pass)return;setUsers(U=>[...U,{...f,id:Date.now()}]);setF({login:'',pass:'',role:'mehmon',name:''});};
+  return <div className="space-y-6">
+    <div className="card p-5 space-y-3">
+      <h3 className="font-bold text-cyan-300">Foydalanuvchilarni boshqarish</h3>
+      {users.map(u=><div key={u.id} className="grid md:grid-cols-12 gap-2 items-center bg-[#07102a]/60 rounded-xl p-3 border border-cyan-900/30">
+        <input className="md:col-span-3" value={u.name} onChange={e=>upd(u.id,'name',e.target.value)} placeholder="Ism"/>
+        <input className="md:col-span-2" value={u.login} onChange={e=>upd(u.id,'login',e.target.value)} placeholder="Login"/>
+        <input className="md:col-span-2" value={u.pass} onChange={e=>upd(u.id,'pass',e.target.value)} placeholder="Parol"/>
+        <select className="md:col-span-3" value={u.role} onChange={e=>upd(u.id,'role',e.target.value)}>{Object.keys(ROLES).map(k=><option key={k} value={k}>{ROLES[k].label}</option>)}</select>
+        <button className="md:col-span-2 btn2" onClick={()=>del(u.id)}>O‘chirish</button>
+      </div>)}
+      <div className="grid md:grid-cols-12 gap-2 items-center pt-2">
+        <input className="md:col-span-3" placeholder="Ism" value={f.name} onChange={e=>setF({...f,name:e.target.value})}/>
+        <input className="md:col-span-2" placeholder="Login" value={f.login} onChange={e=>setF({...f,login:e.target.value})}/>
+        <input className="md:col-span-2" placeholder="Parol" value={f.pass} onChange={e=>setF({...f,pass:e.target.value})}/>
+        <select className="md:col-span-3" value={f.role} onChange={e=>setF({...f,role:e.target.value})}>{Object.keys(ROLES).map(k=><option key={k} value={k}>{ROLES[k].label}</option>)}</select>
+        <button className="md:col-span-2 btn" onClick={add}>Qo‘shish</button>
+      </div>
+    </div>
+    <div className="card p-5 space-y-3">
+      <h3 className="font-bold text-cyan-300">Tizim sozlamalari</h3>
+      <label className="flex items-center gap-3 text-sm"><input type="checkbox" style={{width:16,height:16}} checked={settings.device} onChange={e=>setSettings({...settings,device:e.target.checked})}/>Qurilma tekshiruvi majburiy</label>
+      <label className="flex items-center gap-3 text-sm"><input type="checkbox" style={{width:16,height:16}} checked={settings.ip} onChange={e=>setSettings({...settings,ip:e.target.checked})}/>IP manzil tekshiruvi majburiy</label>
+      <p className="text-xs text-slate-400">Tekshiruv o‘chirilsa, tegishli hujum muvaffaqiyatli o‘tishi mumkin — bu Zero Trust nega himoya uchun zarurligini ko‘rsatadi.</p>
+    </div>
+  </div>;
+}
+
+function Attacks2Placeholder(){return null;}
+
+function App(){
+  const [users,setUsers]=useState(DEFAULT_USERS);
+  const [logs,setLogs]=useState([]);
+  const [settings,setSettings]=useState({device:true,ip:true});
+  const [view,setView]=useState('home');
+  const [live,setLive]=useState(false);
+  const [key,setKey]=useState(0);
+  const addLog=(a,r)=>setLogs(L=>[{id:Math.random(),time:now(),user:a.login||'—',ip:a.ip,device:DEVICES.find(d=>d.id===a.device).label,action:`Kirish → ${a.resource}`,allowed:r.allowed,cat:r.cat},...L].slice(0,300));
+  const reset=()=>{setUsers(DEFAULT_USERS);setLogs([]);setSettings({device:true,ip:true});setLive(false);setKey(k=>k+1);setView('home');};
+
+  useEffect(()=>{
+    if(!live) return;
+    const t=setInterval(()=>{
+      const pool=[...users.map(u=>[u.login,u.pass]),['hacker','000'],['admin','999'],['talaba','111']];
+      const [login,pass]=rnd(pool);
+      const a={login,pass,device:rnd(DEVICES).id,ip:rnd(IPS).ip,resource:rnd(RESOURCES)};
+      addLog(a,evaluate(a,users,settings));
+    },2500);
+    return()=>clearInterval(t);
+  },[live,users,settings]);
+
+  const NAV=[['home','Bosh sahifa'],['sim','Simulyator'],['attack','Hujumlar'],['vpn','VPN'],['dash','Dashboard'],['log','Jurnal'],['admin','Boshqaruv']];
+  return <div className="min-h-screen">
+    <header className="sticky top-0 z-20 backdrop-blur bg-[#030714]/80 border-b border-cyan-900/40">
+      <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3 justify-between">
+        <div className="flex items-center gap-2">
+          <span className="w-9 h-9 rounded-xl grid place-items-center bg-cyan-400/15 border border-cyan-400 text-cyan-300 neon-b">🛡</span>
+          <div><div className="font-black leading-none">Zero Trust Lab</div><div className="text-[11px] text-slate-400">Never Trust, Always Verify</div></div>
+        </div>
+        <nav className="flex flex-wrap gap-1.5">{NAV.map(([k,l])=><button key={k} onClick={()=>setView(k)} className={`px-3 py-1.5 rounded-lg text-sm transition ${view===k?'bg-cyan-400 text-[#02101f] font-bold':'text-slate-300 hover:bg-cyan-400/10'}`}>{l}</button>)}</nav>
+        <button className="btn2 text-xs" onClick={reset}>↺ Reset</button>
+      </div>
+    </header>
+    <main key={view} className="max-w-7xl mx-auto px-4 py-8 fade">
+      {view==='home'&&<Home go={setView}/>}
+      {view==='sim'&&<Simulator key={key} users={users} settings={settings} addLog={addLog}/>}
+      {view==='attack'&&<Attacks users={users} settings={settings} addLog={addLog}/>}
+      {view==='vpn'&&<Vpn key={key} users={users} settings={settings} addLog={addLog}/>}
+      {view==='dash'&&<Dash logs={logs} users={users} live={live} setLive={setLive}/>}
+      {view==='log'&&<Journal logs={logs}/>}
+      {view==='admin'&&<Admin users={users} setUsers={setUsers} settings={settings} setSettings={setSettings}/>}
+    </main>
+    <footer className="text-center text-xs text-slate-500 py-6">Zero Trust Security Simulator — barcha ma’lumotlar demo uchun.</footer>
+  </div>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
